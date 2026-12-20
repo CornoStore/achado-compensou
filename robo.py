@@ -8,7 +8,7 @@ from pathlib import Path
 
 BASE = Path(__file__).parent
 CANAIS = ["lobaodaspromocoes","descontador","seleofertas","ofertas_brazil","urubupromo","achadinhosdobrunocasa","promobit","pelando","nerdofertas","achadinhosshopee","ofertasamazonbrasil"]
-CHAT = "@achadocompensou"
+CHAT = -1005641529028
 LOJA = "magazineachadocompensou"
 ESTADO = BASE/"estado.json"
 LOG = BASE/"robo.log"
