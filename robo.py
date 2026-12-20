@@ -138,27 +138,29 @@ def rodada(dry=False):
         try: posts=parse(fetch(canal))
         except Exception as e: log("erro",canal,e); continue
         do_canal=0
-        for post in posts[-15:]:
+        for post in posts:
             # Teto por canal: sem isso as primeiras fontes (quase só ML)
             # enchem os 10 da rodada e Shopee/Amazon/Magalu nunca entram.
-            if do_canal>=2: break
+            pass # sem limite
             if post["id"] in vistos: continue
             link=link_afiliado(post["links"])
             if not link: continue
-            vistos.add(post["id"])
             chave=link
             if chave in vistos: continue
-            vistos.add(chave)
             vals,pct=preco(post["texto"])
             if not vals: continue
+            vistos.add(post["id"]); vistos.add(chave)
             cap=montar(post,link)
             if dry:
                 print("---",post["id"],"\n",cap,"\nfoto:",post["foto"])
             else:
-                if postar(post["foto"],cap): log("postou",post["id"])
+                try:
+                    if postar(post["foto"],cap): log("postou",post["id"])
+                except Exception as e: log("erro postar",e)
+                estado["vistos"]=sorted(vistos)[-3000:]; ESTADO.write_text(json.dumps(estado))
                 novos+=1; do_canal+=1
-                if novos>=10: break
-        if novos>=10: break
+                pass # sem limite
+        pass # sem limite
     estado["vistos"]=sorted(vistos)[-3000:]
     ESTADO.write_text(json.dumps(estado))
     log("rodada fim, novos",novos)
