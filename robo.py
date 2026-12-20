@@ -130,9 +130,9 @@ def rodada(dry=False):
         except Exception as e: log("erro",canal,e); continue
         for post in posts[-15:]:
             if post["id"] in vistos: continue
-            vistos.add(post["id"])
             link=link_afiliado(post["links"])
             if not link: continue
+            vistos.add(post["id"])
             chave=link
             if chave in vistos: continue
             vistos.add(chave)
