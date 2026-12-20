@@ -1,7 +1,7 @@
 name: Robo
 on:
   schedule:
-    - cron: "_/5 _ _ _ *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 permissions:
   contents: write
