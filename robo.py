@@ -143,8 +143,8 @@ def rodada(dry=False):
             else:
                 if postar(post["foto"],cap): log("postou",post["id"])
                 novos+=1
-                if novos>=3: break
-        if novos>=3: break
+                if novos>=10: break
+        if novos>=10: break
     estado["vistos"]=sorted(vistos)[-3000:]
     ESTADO.write_text(json.dumps(estado))
     log("rodada fim, novos",novos)
