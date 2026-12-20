@@ -135,7 +135,9 @@ def postar(foto,caption):
                 parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"foto.{ext}\"\r\nContent-Type: {ctype}\r\n\r\n".encode())
                 parts.append(img); parts.append(f"\r\n--{boundary}--\r\n".encode())
                 req=urllib.request.Request(f"https://api.telegram.org/bot{token}/sendPhoto",data=b"".join(parts),headers={"Content-Type":f"multipart/form-data; boundary={boundary}"})
-                urllib.request.urlopen(req,timeout=60).read(); return True
+                resp=json.loads(urllib.request.urlopen(req,timeout=60).read())
+                if not resp.get("ok"): raise RuntimeError(f"telegram sendPhoto: {resp}")
+                return {"msg":resp["result"]["message_id"],"foto":True}
             except Exception as e:
                 corpo=""
                 try: corpo=e.read().decode("utf-8","ignore")[:200]
@@ -143,17 +145,20 @@ def postar(foto,caption):
                 log("erro foto telegram",e,corpo)
         data=json.dumps({"chat_id":CHAT,"text":caption,"parse_mode":"HTML"}).encode()
         req=urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage",data=data,headers={"Content-Type":"application/json"})
-        urllib.request.urlopen(req,timeout=30).read(); return True
+        resp=json.loads(urllib.request.urlopen(req,timeout=30).read())
+        if not resp.get("ok"): raise RuntimeError(f"telegram sendMessage: {resp}")
+        return {"msg":resp["result"]["message_id"],"foto":False}
     url=env().get("ZAPIER_WEBHOOK_URL")
     if not url:
-        log("SEM WEBHOOK, não postou:",caption.splitlines()[2] if len(caption.splitlines())>2 else caption[:60]); return False
+        log("SEM WEBHOOK, não postou:",caption.splitlines()[2] if len(caption.splitlines())>2 else caption[:60]); return None
     data=json.dumps({"chat_id":CHAT,"photo":foto or "","caption":caption}).encode()
     req=urllib.request.Request(url,data=data,headers={"Content-Type":"application/json"})
-    urllib.request.urlopen(req,timeout=30).read(); return True
+    urllib.request.urlopen(req,timeout=30).read(); return {"msg":None,"foto":bool(foto)}
 
 def rodada(dry=False):
     estado=json.loads(ESTADO.read_text()) if ESTADO.exists() else {"vistos":[]}
     vistos=set(estado["vistos"]); novos=0
+    postados=estado.get("postados",[]); falhas=estado.get("falhas",{})
     for canal in CANAIS:
         try: posts=parse(fetch(canal))
         except Exception as e: log("erro",canal,e); continue
@@ -169,21 +174,36 @@ def rodada(dry=False):
             if chave in vistos: continue
             vals,pct=preco(post["texto"])
             if not vals: continue
-            vistos.add(post["id"]); vistos.add(chave)
             cap=montar(post,link)
             if dry:
-                print("---",post["id"],"\n",cap,"\nfoto:",post["foto"])
-            else:
-                try:
-                    if postar(post["foto"],cap): log("postou",post["id"])
-                except Exception as e: log("erro postar",e)
-                estado["vistos"]=sorted(vistos)[-3000:]; ESTADO.write_text(json.dumps(estado))
+                print("---",post["id"],"\n",cap,"\nfoto:",post["foto"]); continue
+            try:
+                prova=postar(post["foto"],cap)
+            except Exception as e:
+                prova=None; log("erro postar",post["id"],e)
+            if prova:
+                # Só agora é "visto": antes, item que falhava era marcado
+                # visto e nunca mais tentava. postados é a prova que o
+                # vigia confere (message_id + foto/texto), não o "vistos".
+                vistos.add(post["id"]); vistos.add(chave); falhas.pop(post["id"],None)
+                postados.append({"fonte":post["id"],"msg":prova["msg"],
+                                 "foto":prova["foto"],
+                                 "hora":time.strftime("%Y-%m-%d %H:%M:%S")})
+                log("postou",post["id"],"msg",prova["msg"],"foto",prova["foto"])
                 novos+=1; do_canal+=1
-                pass # sem limite
+            else:
+                falhas[post["id"]]=falhas.get(post["id"],0)+1
+                if falhas[post["id"]]>=3:
+                    vistos.add(post["id"]); vistos.add(chave)
+                    log("desistiu apos 3 falhas",post["id"])
+            estado["vistos"]=sorted(vistos)[-3000:]
+            estado["postados"]=postados[-500:]; estado["falhas"]=falhas
+            ESTADO.write_text(json.dumps(estado))
         pass # sem limite
     estado["vistos"]=sorted(vistos)[-3000:]
+    estado["postados"]=postados[-500:]; estado["falhas"]=falhas
     ESTADO.write_text(json.dumps(estado))
-    log("rodada fim, novos",novos)
+    log("rodada fim, postados",novos)
 
 def salvar_estado_github():
     # No GitHub Actions o disco é descartado a cada rodada: sem commitar o
