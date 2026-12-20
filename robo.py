@@ -150,6 +150,26 @@ def rodada(dry=False):
     ESTADO.write_text(json.dumps(estado))
     log("rodada fim, novos",novos)
 
+def salvar_estado_github():
+    # No GitHub Actions o disco é descartado a cada rodada: sem commitar o
+    # estado.json, a próxima rodada reposta os mesmos itens. O checkout já
+    # deixa a credencial do GITHUB_TOKEN no git local (contents: write).
+    if os.environ.get("GITHUB_ACTIONS") != "true" or not (BASE/".git").exists():
+        return
+    def git(*args):
+        return subprocess.run(["git",*args],cwd=BASE,capture_output=True,text=True)
+    git("config","user.name","robo-achadocompensou")
+    git("config","user.email","robo@achadocompensou.local")
+    git("add","estado.json")
+    if git("diff","--cached","--quiet").returncode == 0:
+        return
+    git("commit","-m","estado do robo")
+    r = git("push")
+    if r.returncode != 0:
+        git("pull","--rebase")
+        r = git("push")
+    log("estado salvo no github" if r.returncode == 0 else f"erro ao salvar estado: {r.stderr.strip()[:200]}")
+
 if __name__=="__main__":
     if "--loop" in sys.argv:
         while True:
@@ -160,3 +180,5 @@ if __name__=="__main__":
             time.sleep(300)
     else:
         rodada(dry="--dry" in sys.argv)
+        if "--dry" not in sys.argv:
+            salvar_estado_github()
