@@ -7,7 +7,7 @@ import html, json, os, re, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 BASE = Path(__file__).parent
-CANAIS = ["lobaodaspromocoes","descontador","seleofertas","ofertas_brazil","urubupromo","achadinhosdobrunocasa"]
+CANAIS = ["lobaodaspromocoes","descontador","seleofertas","ofertas_brazil","urubupromo","achadinhosdobrunocasa","promobit","pelando","nerdofertas","achadinhosshopee","ofertasamazonbrasil"]
 CHAT = "@achadocompensou"
 LOJA = "magazineachadocompensou"
 ESTADO = BASE/"estado.json"
