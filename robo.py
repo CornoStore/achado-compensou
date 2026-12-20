@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Robô Achado Compensou: lê canais públicos do Telegram, filtra promoções
+Magalu com desconto, troca o link pelo de afiliado e posta no grupo.
+Não usa IA nem o plano do Muse. Postagem via webhook do Zapier
+(ZAPIER_WEBHOOK_URL no arquivo .env ao lado) ou, sem webhook, só registra."""
+import html, json, os, re, subprocess, sys, tempfile, time, urllib.request
+from pathlib import Path
+
+BASE = Path(__file__).parent
+CANAIS = ["lobaodaspromocoes","descontador","tecnangeral","seleofertas","ofertas_brazil","urubupromo","achadinhosdobrunocasa"]
+CHAT = "@achadocompensou"
+LOJA = "magazineachadocompensou"
+ESTADO = BASE/"estado.json"
+LOG = BASE/"robo.log"
+
+def log(*a):
+    msg = time.strftime("%Y-%m-%d %H:%M:%S")+" "+" ".join(str(x) for x in a)
+    print(msg); LOG.open("a").write(msg+"\n")
+
+def env():
+    d=dict(os.environ)
+    p=BASE/".env"
+    if p.exists():
+        for l in p.read_text().splitlines():
+            if "=" in l and not l.startswith("#"):
+                k,v=l.split("=",1); d[k.strip()]=v.strip()
+    return d
+
+def fetch(canal):
+    req=urllib.request.Request(f"https://t.me/s/{canal}",headers={"User-Agent":"Mozilla/5.0"})
+    try:
+        return urllib.request.urlopen(req,timeout=30).read().decode("utf-8","ignore")
+    except Exception as e:
+        partial=getattr(e,"partial",b"")
+        if partial: return partial.decode("utf-8","ignore")
+        raise
+
+def parse(pagina):
+    posts=[]
+    for bloco in re.split(r'tgme_widget_message_wrap',pagina)[1:]:
+        m=re.search(r'data-post="([^"]+)"',bloco)
+        if not m: continue
+        fotos=re.findall(r"background-image:url\('([^']+)'\)",bloco)
+        foto=next((f for f in fotos if 'telesco' in f or 'cdn' in f),None)
+        foto=type('M',(),{'group':lambda self,i=1,f=foto:f})() if foto else None
+        texto=re.search(r'tgme_widget_message_text[^>]*>(.*?)</div>',bloco,re.S)
+        links=re.findall(r'href="(https?://[^"]+)"',bloco)
+        t=""
+        if texto:
+            t=re.sub(r'<br\s*/?>','\n',texto.group(1))
+            t=html.unescape(re.sub(r'<[^>]+>','',t)).strip()
+        posts.append({"id":m.group(1),"foto":foto.group(1) if foto else None,"texto":t,"links":links})
+    return posts
+
+ML_WORD="fetdt"; ML_TOOL="93060153"; SHOPEE_ID="an_18307551339"
+def resolver(url):
+    try:
+        req=urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0"})
+        with urllib.request.urlopen(req,timeout=20) as r: return r.geturl()
+    except Exception: return url
+def link_afiliado(links):
+    for l in links:
+        if "meli.la/" in l or "mercadolivre.com.br" in l:
+            final=resolver(l) if "meli.la/" in l else l
+            m=re.search(r'[?&]ref=([^&]+)',final)
+            if m:
+                return f"https://www.mercadolivre.com.br/social/{ML_WORD}?matt_word={ML_WORD}&matt_tool={ML_TOOL}&forceInApp=true&ref={m.group(1)}"
+            base=final.split("?")[0]
+            if "/p/" in base or "produto.mercadolivre" in base:
+                return f"{base}?matt_word={ML_WORD}&matt_tool={ML_TOOL}"
+        if "s.shopee.com.br" in l or "shopee.com.br" in l:
+            final=resolver(l) if "s.shopee" in l else l
+            m=re.search(r'shopee\.com\.br/(?:opaanlp|product)/(\d+)/(\d+)',final)
+            if m:
+                return (f"https://shopee.com.br/product/{m.group(1)}/{m.group(2)}"
+                        f"?utm_medium=affiliates&utm_source={SHOPEE_ID}&utm_campaign=id_achadocompensou&utm_content=----")
+        if "amazon.com.br" in l or "amzn.to" in l or "amzlink" in l:
+            final=resolver(l) if "amzn.to" in l or "amzlink" in l else l
+            m=re.search(r'/(?:dp|gp/product)/([A-Z0-9]{10})',final)
+            if m:
+                return f"https://www.amazon.com.br/dp/{m.group(1)}?tag=achadocompens-20"
+    return link_magalu(links)
+def link_magalu(links):
+    for l in links:
+        if "magazineluiza.com.br" in l and "/p/" in l:
+            return re.sub(r'https?://(www\.)?magazineluiza\.com\.br',
+                          f"https://www.magazinevoce.com.br/{LOJA}",l.split("?")[0])
+        if "magazinevoce.com.br" in l and "/p/" in l:
+            return re.sub(r'magazinevoce\.com\.br/magazine[^/]+',
+                          f"magazinevoce.com.br/{LOJA}",l.split("?")[0])
+    return None
+
+def preco(texto):
+    m=re.findall(r'R\$\s*([\d\.]+(?:,\d{2})?)',texto)
+    vals=[float(x.replace(".","").replace(",",".")) for x in m]
+    pct=re.search(r'(\d{1,2})\s*%\s*(?:off|de desconto)?',texto,re.I)
+    return vals,(int(pct.group(1)) if pct else None)
+
+def montar(post,link):
+    linhas=[l.strip() for l in post["texto"].splitlines() if l.strip() and "http" not in l]
+    nome=linhas[0][:110] if linhas else "Promoção"
+    vals,pct=preco(post["texto"])
+    if len(vals)>=2 and max(vals)>min(vals):
+        de,por=max(vals),min(vals); pct=pct or round((1-por/de)*100)
+        linha=f"💵 <s>De R$ {de:,.2f}</s>\n🔥 Por <b>R$ {por:,.2f}</b> (-{pct}%)".replace(",","X").replace(".",",").replace("X",".")
+    elif vals:
+        linha=f"💵 <b>R$ {vals[0]:,.2f}</b>".replace(",","X").replace(".",",").replace("X",".")
+        if pct: linha+=f" (-{pct}%)"
+    else:
+        linha="💵 Confira o preço no link"
+    cupom=re.search(r'cupom[:\s]*([A-Z0-9]{4,20})',post["texto"],re.I)
+    cap=f"ESSA COMPENSOU 🔥\n\n{nome}\n\n{linha}\n"
+    if cupom: cap+=f"🎟 Cupom {cupom.group(1).upper()}\n"
+    cap+=f'\n👉 <a href="{link}">Comprar aqui</a>'
+    return cap
+
+def postar(foto,caption):
+    url=env().get("ZAPIER_WEBHOOK_URL")
+    if not url:
+        log("SEM WEBHOOK, não postou:",caption.splitlines()[2] if len(caption.splitlines())>2 else caption[:60]); return False
+    data=json.dumps({"chat_id":CHAT,"photo":foto or "","caption":caption}).encode()
+    req=urllib.request.Request(url,data=data,headers={"Content-Type":"application/json"})
+    urllib.request.urlopen(req,timeout=30).read(); return True
+
+def rodada(dry=False):
+    estado=json.loads(ESTADO.read_text()) if ESTADO.exists() else {"vistos":[]}
+    vistos=set(estado["vistos"]); novos=0
+    for canal in CANAIS:
+        try: posts=parse(fetch(canal))
+        except Exception as e: log("erro",canal,e); continue
+        for post in posts[-15:]:
+            if post["id"] in vistos: continue
+            vistos.add(post["id"])
+            link=link_afiliado(post["links"])
+            if not link: continue
+            chave=link
+            if chave in vistos: continue
+            vistos.add(chave)
+            vals,pct=preco(post["texto"])
+            if not vals: continue
+            cap=montar(post,link)
+            if dry:
+                print("---",post["id"],"\n",cap,"\nfoto:",post["foto"])
+            else:
+                if postar(post["foto"],cap): log("postou",post["id"])
+                novos+=1
+                if novos>=3: break
+        if novos>=3: break
+    estado["vistos"]=sorted(vistos)[-3000:]
+    ESTADO.write_text(json.dumps(estado))
+    log("rodada fim, novos",novos)
+
+if __name__=="__main__":
+    if "--loop" in sys.argv:
+        while True:
+            h=int(time.strftime("%H"))
+            if True:
+                try: rodada()
+                except Exception as e: log("erro rodada",e)
+            time.sleep(300)
+    else:
+        rodada(dry="--dry" in sys.argv)
