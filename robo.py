@@ -59,7 +59,7 @@ def resolver(url):
         with urllib.request.urlopen(req,timeout=20) as r: return r.geturl()
     except Exception: return url
 def link_afiliado(links):
-    links=[resolver(l) if any(x in l for x in ["vouu.cc","compre.link","link.amazon","ofertas.seletronic","descontador.com.br"]) else l for l in links]
+    links=[resolver(l) if any(x in l for x in ["vouu.cc","compre.link","link.amazon","ofertas.seletronic","descontador.com.br","ofertou.ai","shope.ee","nerdofertas.com"]) else l for l in links]
     for l in links:
         if "meli.la/" in l or "mercadolivre.com.br" in l:
             final=resolver(l) if "meli.la/" in l else l
@@ -71,7 +71,7 @@ def link_afiliado(links):
                 return f"{base}?matt_word={ML_WORD}&matt_tool={ML_TOOL}"
         if "s.shopee.com.br" in l or "shopee.com.br" in l:
             final=resolver(l) if "s.shopee" in l else l
-            m=re.search(r'shopee\.com\.br/(?:opaanlp|product)/(\d+)/(\d+)',final)
+            m=re.search(r'shopee\.com\.br/(?:opaanlp|product)/(\d+)/(\d+)',final) or re.search(r'-i\.(\d+)\.(\d+)',final)
             if m:
                 return (f"https://shopee.com.br/product/{m.group(1)}/{m.group(2)}"
                         f"?utm_medium=affiliates&utm_source={SHOPEE_ID}&utm_campaign=id_achadocompensou&utm_content=----")
@@ -118,12 +118,32 @@ def montar(post,link):
 def postar(foto,caption):
     token=env().get("TELEGRAM_BOT_TOKEN")
     if token:
-        data=json.dumps({"chat_id":CHAT,"photo":foto or "","caption":caption,"parse_mode":"HTML"}).encode()
-        req=urllib.request.Request(f"https://api.telegram.org/bot{token}/sendPhoto",data=data,headers={"Content-Type":"application/json"})
-        try:
-            urllib.request.urlopen(req,timeout=30).read(); return True
-        except Exception as e:
-            log("erro telegram",e); data=json.dumps({"chat_id":CHAT,"text":caption,"parse_mode":"HTML"}).encode(); req=urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage",data=data,headers={"Content-Type":"application/json"}); urllib.request.urlopen(req,timeout=30).read(); return True
+        # Telegram recusa a URL da foto do canal-fonte (400 failed to get
+        # HTTP URL content) e a postagem caia pra texto puro. Baixar a foto
+        # e subir o arquivo direto resolve.
+        if foto:
+            try:
+                req=urllib.request.Request(foto,headers={"User-Agent":"Mozilla/5.0"})
+                with urllib.request.urlopen(req,timeout=30) as r:
+                    img=r.read(); ctype=r.headers.get_content_type() or "image/jpeg"
+                if not img: raise ValueError("foto vazia")
+                ext="png" if "png" in ctype else "jpg"
+                boundary="----achadocompensou7MA4YWxkTrZu0gW"
+                parts=[]
+                for nome,valor in [("chat_id",str(CHAT)),("caption",caption),("parse_mode","HTML")]:
+                    parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{nome}\"\r\n\r\n{valor}\r\n".encode())
+                parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"foto.{ext}\"\r\nContent-Type: {ctype}\r\n\r\n".encode())
+                parts.append(img); parts.append(f"\r\n--{boundary}--\r\n".encode())
+                req=urllib.request.Request(f"https://api.telegram.org/bot{token}/sendPhoto",data=b"".join(parts),headers={"Content-Type":f"multipart/form-data; boundary={boundary}"})
+                urllib.request.urlopen(req,timeout=60).read(); return True
+            except Exception as e:
+                corpo=""
+                try: corpo=e.read().decode("utf-8","ignore")[:200]
+                except Exception: pass
+                log("erro foto telegram",e,corpo)
+        data=json.dumps({"chat_id":CHAT,"text":caption,"parse_mode":"HTML"}).encode()
+        req=urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage",data=data,headers={"Content-Type":"application/json"})
+        urllib.request.urlopen(req,timeout=30).read(); return True
     url=env().get("ZAPIER_WEBHOOK_URL")
     if not url:
         log("SEM WEBHOOK, não postou:",caption.splitlines()[2] if len(caption.splitlines())>2 else caption[:60]); return False
