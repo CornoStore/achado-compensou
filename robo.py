@@ -177,10 +177,10 @@ def salvar_estado_github():
     if git("diff","--cached","--quiet").returncode == 0:
         return
     git("commit","-m","estado do robo")
-    r = git("push")
+    r = git("push","origin","HEAD:main")
     if r.returncode != 0:
-        git("pull","--rebase")
-        r = git("push")
+        git("pull","--rebase","origin","main")
+        r = git("push","origin","HEAD:main")
     log("estado salvo no github" if r.returncode == 0 else f"erro ao salvar estado: {r.stderr.strip()[:200]}")
 
 if __name__=="__main__":
