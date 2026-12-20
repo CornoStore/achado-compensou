@@ -137,7 +137,6 @@ def rodada(dry=False):
             if chave in vistos: continue
             vistos.add(chave)
             vals,pct=preco(post["texto"])
-            if not vals: continue
             cap=montar(post,link)
             if dry:
                 print("---",post["id"],"\n",cap,"\nfoto:",post["foto"])
