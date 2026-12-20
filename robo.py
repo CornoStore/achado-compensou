@@ -59,6 +59,7 @@ def resolver(url):
         with urllib.request.urlopen(req,timeout=20) as r: return r.geturl()
     except Exception: return url
 def link_afiliado(links):
+    links=[resolver(l) if any(x in l for x in ["vouu.cc","compre.link","link.amazon","ofertas.seletronic","descontador.com.br"]) else l for l in links]
     for l in links:
         if "meli.la/" in l or "mercadolivre.com.br" in l:
             final=resolver(l) if "meli.la/" in l else l
