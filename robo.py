@@ -123,7 +123,7 @@ def postar(foto,caption):
         try:
             urllib.request.urlopen(req,timeout=30).read(); return True
         except Exception as e:
-            log("erro telegram",e,getattr(e,"read",lambda:b"")()[:200]); return False
+            log("erro telegram",e); data=json.dumps({"chat_id":CHAT,"text":caption,"parse_mode":"HTML"}).encode(); req=urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage",data=data,headers={"Content-Type":"application/json"}); urllib.request.urlopen(req,timeout=30).read(); return True
     url=env().get("ZAPIER_WEBHOOK_URL")
     if not url:
         log("SEM WEBHOOK, não postou:",caption.splitlines()[2] if len(caption.splitlines())>2 else caption[:60]); return False
