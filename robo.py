@@ -120,7 +120,10 @@ def postar(foto,caption):
     if token:
         data=json.dumps({"chat_id":CHAT,"photo":foto or "","caption":caption,"parse_mode":"HTML"}).encode()
         req=urllib.request.Request(f"https://api.telegram.org/bot{token}/sendPhoto",data=data,headers={"Content-Type":"application/json"})
-        urllib.request.urlopen(req,timeout=30).read(); return True
+        try:
+            urllib.request.urlopen(req,timeout=30).read(); return True
+        except Exception as e:
+            log("erro telegram",e,getattr(e,"read",lambda:b"")()[:200]); return False
     url=env().get("ZAPIER_WEBHOOK_URL")
     if not url:
         log("SEM WEBHOOK, não postou:",caption.splitlines()[2] if len(caption.splitlines())>2 else caption[:60]); return False
