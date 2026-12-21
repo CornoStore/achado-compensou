@@ -67,7 +67,8 @@ def link_afiliado(links):
             if m:
                 return f"https://www.mercadolivre.com.br/social/{ML_WORD}?matt_word={ML_WORD}&matt_tool={ML_TOOL}&forceInApp=true&ref={m.group(1)}"
             base=final.split("?")[0]
-            if "/p/" in base or "produto.mercadolivre" in base:
+            if "/p/" in base or "produto.mercadolivre" in base \
+               or re.search(r'MLB-?\d+',base):
                 return f"{base}?matt_word={ML_WORD}&matt_tool={ML_TOOL}"
         if "s.shopee.com.br" in l or "shopee.com.br" in l:
             final=resolver(l) if "s.shopee" in l else l
@@ -170,6 +171,7 @@ def rodada(dry=False):
     estado=json.loads(ESTADO.read_text()) if ESTADO.exists() else {"vistos":[]}
     vistos=set(estado["vistos"]); novos=0
     postados=estado.get("postados",[]); falhas=estado.get("falhas",{})
+    pulados=estado.get("pulados",{})
     for canal in CANAIS:
         try: posts=parse(fetch(canal))
         except Exception as e: log("erro",canal,e); continue
@@ -180,11 +182,17 @@ def rodada(dry=False):
             pass # sem limite
             if post["id"] in vistos: continue
             link=link_afiliado(post["links"])
-            if not link: continue
+            if not link:
+                # Motivo do pulo no estado: sem isso o vigia não distingue
+                # fonte lenta de filtro/link quebrando a postagem.
+                pulados[post["id"]]="sem_link_afiliado"; continue
             chave=link
-            if chave in vistos: continue
+            if chave in vistos:
+                pulados[post["id"]]="link_repetido"; continue
             vals,pct=preco(post["texto"])
-            if not vals: continue
+            if not vals:
+                pulados[post["id"]]="sem_preco"; continue
+            pulados.pop(post["id"],None)
             cap=montar(post,link)
             if dry:
                 print("---",post["id"],"\n",cap,"\nfoto:",post["foto"]); continue
@@ -209,10 +217,12 @@ def rodada(dry=False):
                     log("desistiu apos 3 falhas",post["id"])
             estado["vistos"]=sorted(vistos)[-3000:]
             estado["postados"]=postados[-500:]; estado["falhas"]=falhas
+            estado["pulados"]=dict(list(pulados.items())[-300:])
             ESTADO.write_text(json.dumps(estado))
         pass # sem limite
     estado["vistos"]=sorted(vistos)[-3000:]
     estado["postados"]=postados[-500:]; estado["falhas"]=falhas
+    estado["pulados"]=dict(list(pulados.items())[-300:])
     ESTADO.write_text(json.dumps(estado))
     log("rodada fim, postados",novos)
 
