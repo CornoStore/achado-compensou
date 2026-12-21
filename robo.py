@@ -3,7 +3,7 @@
 Magalu com desconto, troca o link pelo de afiliado e posta no grupo.
 Não usa IA nem o plano do Muse. Postagem via webhook do Zapier
 (ZAPIER_WEBHOOK_URL no arquivo .env ao lado) ou, sem webhook, só registra."""
-import html, json, os, re, subprocess, sys, tempfile, time, urllib.request
+import html, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from pathlib import Path
 
 BASE = Path(__file__).parent
@@ -56,7 +56,19 @@ ML_WORD="fetdt"; ML_TOOL="93060153"; SHOPEE_ID="an_18307551339"
 def resolver(url):
     try:
         req=urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0"})
-        with urllib.request.urlopen(req,timeout=20) as r: return r.geturl()
+        with urllib.request.urlopen(req,timeout=20) as r:
+            final=r.geturl()
+            if any(x in final for x in ["vouu.cc","compre.link","ofertas.seletronic","descontador.com.br","ofertou.ai","nerdofertas.com"]):
+                # Encurtador sem redirect HTTP (meta/JS): destino esta no HTML.
+                corpo=r.read(300000).decode("utf-8","ignore")
+                m=re.search(r'https?://[^"\'<> ]*(?:magazineluiza|magazinevoce|mercadolivre|shopee|amazon)\.com\.br[^"\'<> ]*',corpo)
+                if m: return html.unescape(m.group(0))
+            return final
+    except urllib.error.HTTPError as e:
+        # Loja (Magalu) responde 403 p/ robo depois do redirect do
+        # encurtador: a URL final ja e o produto. Voltar ao encurtador
+        # fazia todo item Magalu cair em sem_link_afiliado.
+        return e.geturl() or url
     except Exception: return url
 def link_afiliado(links):
     links=[resolver(l) if any(x in l for x in ["vouu.cc","compre.link","link.amazon","ofertas.seletronic","descontador.com.br","ofertou.ai","shope.ee","nerdofertas.com"]) else l for l in links]
@@ -85,7 +97,7 @@ def link_afiliado(links):
 def link_magalu(links):
     for l in links:
         if "magazineluiza.com.br" in l and "/p/" in l:
-            return re.sub(r'https?://(www\.)?magazineluiza\.com\.br',
+            return re.sub(r'https?://[^/]*magazineluiza\.com\.br',
                           f"https://www.magazinevoce.com.br/{LOJA}",l.split("?")[0])
         if "magazinevoce.com.br" in l and "/p/" in l:
             return re.sub(r'magazinevoce\.com\.br/magazine[^/]+',
