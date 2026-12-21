@@ -93,6 +93,10 @@ def link_magalu(links):
 
 def preco(texto):
     m=re.findall(r'R\$\s*([\d\.]+(?:,\d{2})?)',texto)
+    if not m:
+        # urubupromo escreve "por 94,00 à vista" sem R$: sem isso o item
+        # era pulado para sempre (preço obrigatório) e a fonte não postava.
+        m=re.findall(r'\bpor\s+([\d\.]+,\d{2})\b',texto,re.I)
     vals=[float(x.replace(".","").replace(",",".")) for x in m]
     pct=re.search(r'(\d{1,2})\s*%\s*(?:off|de desconto)?',texto,re.I)
     return vals,(int(pct.group(1)) if pct else None)
@@ -100,6 +104,13 @@ def preco(texto):
 def montar(post,link):
     linhas=[l.strip() for l in post["texto"].splitlines() if l.strip() and "http" not in l]
     nome=linhas[0][:110] if linhas else "Promoção"
+    if len(linhas)>=2:
+        # urubu/lobão: 1ª linha é chamada em caixa alta, produto vem na 2ª.
+        letras=[c for c in linhas[0] if c.isalpha()]
+        if letras and sum(c.isupper() for c in letras)/len(letras)>0.7 \
+           and not re.search(r'R\$|cupom',linhas[1],re.I):
+            nome=linhas[1][:110]
+    nome=nome.strip("*➡️ ").strip()
     vals,pct=preco(post["texto"])
     if len(vals)>=2 and max(vals)>min(vals):
         de,por=max(vals),min(vals); pct=pct or round((1-por/de)*100)
