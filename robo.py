@@ -97,7 +97,8 @@ def preco(texto):
     if not m:
         # urubupromo escreve "por 94,00 à vista" sem R$: sem isso o item
         # era pulado para sempre (preço obrigatório) e a fonte não postava.
-        m=re.findall(r'\bpor\s+([\d\.]+,\d{2})\b',texto,re.I)
+        # "por 1.599 em 12x" (milhar sem centavos) tambem e preco.
+        m=re.findall(r'\bpor\s+(\d{1,3}(?:\.\d{3})+(?:,\d{2})?|\d+,\d{2})\b',texto,re.I)
     vals=[float(x.replace(".","").replace(",",".")) for x in m]
     pct=re.search(r'(\d{1,2})\s*%\s*(?:off|de desconto)?',texto,re.I)
     return vals,(int(pct.group(1)) if pct else None)
