@@ -147,27 +147,33 @@ def postar(foto,caption):
         # HTTP URL content) e a postagem caia pra texto puro. Baixar a foto
         # e subir o arquivo direto resolve.
         if foto:
-            try:
-                req=urllib.request.Request(foto,headers={"User-Agent":"Mozilla/5.0"})
-                with urllib.request.urlopen(req,timeout=30) as r:
-                    img=r.read(); ctype=r.headers.get_content_type() or "image/jpeg"
-                if not img: raise ValueError("foto vazia")
-                ext="png" if "png" in ctype else "jpg"
-                boundary="----achadocompensou7MA4YWxkTrZu0gW"
-                parts=[]
-                for nome,valor in [("chat_id",str(CHAT)),("caption",caption),("parse_mode","HTML")]:
-                    parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{nome}\"\r\n\r\n{valor}\r\n".encode())
-                parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"foto.{ext}\"\r\nContent-Type: {ctype}\r\n\r\n".encode())
-                parts.append(img); parts.append(f"\r\n--{boundary}--\r\n".encode())
-                req=urllib.request.Request(f"https://api.telegram.org/bot{token}/sendPhoto",data=b"".join(parts),headers={"Content-Type":f"multipart/form-data; boundary={boundary}"})
-                resp=json.loads(urllib.request.urlopen(req,timeout=60).read())
-                if not resp.get("ok"): raise RuntimeError(f"telegram sendPhoto: {resp}")
-                return {"msg":resp["result"]["message_id"],"foto":True}
-            except Exception as e:
-                corpo=""
-                try: corpo=e.read().decode("utf-8","ignore")[:200]
-                except Exception: pass
-                log("erro foto telegram",e,corpo)
+            # Post so texto e defeito: uma falha transitoria ao baixar/subir
+            # a foto (urubupromo/45766, 21/12) nao pode derrubar pra texto
+            # sem tentar de novo.
+            for tentativa in range(2):
+                try:
+                    req=urllib.request.Request(foto,headers={"User-Agent":"Mozilla/5.0"})
+                    with urllib.request.urlopen(req,timeout=30) as r:
+                        img=r.read(); ctype=r.headers.get_content_type() or "image/jpeg"
+                    if not img: raise ValueError("foto vazia")
+                    ext="png" if "png" in ctype else "jpg"
+                    boundary="----achadocompensou7MA4YWxkTrZu0gW"
+                    parts=[]
+                    for nome,valor in [("chat_id",str(CHAT)),("caption",caption),("parse_mode","HTML")]:
+                        parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{nome}\"\r\n\r\n{valor}\r\n".encode())
+                    parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"foto.{ext}\"\r\nContent-Type: {ctype}\r\n\r\n".encode())
+                    parts.append(img); parts.append(f"\r\n--{boundary}--\r\n".encode())
+                    req=urllib.request.Request(f"https://api.telegram.org/bot{token}/sendPhoto",data=b"".join(parts),headers={"Content-Type":f"multipart/form-data; boundary={boundary}"})
+                    resp=json.loads(urllib.request.urlopen(req,timeout=60).read())
+                    if not resp.get("ok"): raise RuntimeError(f"telegram sendPhoto: {resp}")
+                    return {"msg":resp["result"]["message_id"],"foto":True}
+                except Exception as e:
+                    corpo=""
+                    try: corpo=e.read().decode("utf-8","ignore")[:200]
+                    except Exception: pass
+                    log("erro foto telegram",e,corpo)
+                    if tentativa == 0:
+                        time.sleep(3)
         data=json.dumps({"chat_id":CHAT,"text":caption,"parse_mode":"HTML"}).encode()
         req=urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage",data=data,headers={"Content-Type":"application/json"})
         resp=json.loads(urllib.request.urlopen(req,timeout=30).read())
