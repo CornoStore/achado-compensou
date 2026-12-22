@@ -116,7 +116,12 @@ def preco(texto):
         # centavos, sem R$): sem isso o item caia em sem_preco para sempre.
         par=re.search(r'\bde\s+(\d{1,3}(?:\.\d{3})*(?:,\d{2})?)\s*\|\s*por\s+(\d+(?:,\d{2})?)\b',texto,re.I)
         if par: m=[par.group(1),par.group(2)]
-        else: m=re.findall(r'\bpor\s+(\d+)\s+(?:no pix|à vista|a vista)\b',texto,re.I)
+        else:
+            m=re.findall(r'\bpor\s+(\d+)\s+(?:no pix|à vista|a vista)\b',texto,re.I)
+            if not m:
+                # descontador tambem escreve so "POR 18" (inteiro sozinho na
+                # linha, sem R$/Pix/DE): sem isso caia em sem_preco.
+                m=re.findall(r'^\s*\W{0,4}por\s+(\d+)\s*$',texto,re.I|re.M)
     vals=[float(x.replace(".","").replace(",",".")) for x in m]
     pct=re.search(r'(\d{1,2})\s*%\s*(?:off|de desconto)?',texto,re.I)
     return vals,(int(pct.group(1)) if pct else None)
